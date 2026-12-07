@@ -13,10 +13,25 @@ class Severity(str, Enum):
 
 
 @dataclass(frozen=True)
+class LintConfig:
+    strict_orphans: bool = False
+    ignore_paths: tuple[str, ...] = ()
+    disabled_rules: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PathRef:
     line: int
     raw_target: str
     kind: str  # "md_link" | "code_span"
+
+
+@dataclass(frozen=True)
+class CommandRef:
+    line: int
+    tool: str  # "npm" | "make"
+    target: str
+    raw_command: str
 
 
 @dataclass(frozen=True)
@@ -44,6 +59,7 @@ class Diagnostic:
 class ParsedDoc:
     rel_path: str
     refs: tuple[PathRef, ...]
+    command_refs: tuple[CommandRef, ...]
     diagnostics: tuple[Diagnostic, ...]
 
 
