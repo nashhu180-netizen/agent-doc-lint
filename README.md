@@ -6,11 +6,13 @@ Deterministic static linter for AI agent instruction documents (`AGENTS.md`, `SK
 
 `agent-doc-lint` checks mechanical, verifiable facts rather than subjective prose quality:
 
-- `ADL001`: Valid UTF-8 without BOM
-- `ADL002`: Balanced fenced code blocks
-- `ADL003`: Required `SKILL.md` YAML frontmatter delimiters
-- `ADL004`: Required `name` and `description` fields in `SKILL.md` frontmatter
-- `ADL005`: Valid relative links that resolve inside the repository root
+- `ADL001` (`error`): Valid UTF-8 without BOM
+- `ADL002` (`error`): Balanced fenced code blocks
+- `ADL003` (`error`): Required `SKILL.md` YAML frontmatter delimiters
+- `ADL004` (`error`): Required `name` and `description` fields in `SKILL.md` frontmatter
+- `ADL005` (`error`): Valid relative links that resolve inside the repository root
+- `ADL006` (`warning`): Orphan Markdown documents unreachable via BFS from entry docs (`README.md`, `AGENTS.md`, `CLAUDE.md`, `SKILL.md`)
+- `ADL007` (`error`): Inline code-span local repository paths (matching an existing top-level directory or `./`) that do not exist on disk
 
 ## Quick Start
 

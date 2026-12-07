@@ -13,11 +13,17 @@ from agent_doc_lint.cli import main
 
 
 class AgentDocLintBehaviorTests(unittest.TestCase):
-    def test_valid_docs_pass_with_zero_exit_code(self) -> None:
+    def test_valid_docs_and_transitive_graph_pass_cleanly(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "docs").mkdir()
-            (root / "docs" / "guide.md").write_text("# Guide\n\nAll good.\n", encoding="utf-8")
+            (root / "scripts").mkdir()
+            (root / "scripts" / "check.py").write_text("print('ok')\n", encoding="utf-8")
+            (root / "docs" / "leaf.md").write_text("# Leaf\n\nReached transitively.\n", encoding="utf-8")
+            (root / "docs" / "guide.md").write_text(
+                "# Guide\n\nSee [Leaf](leaf.md) and run `scripts/check.py`.\n",
+                encoding="utf-8",
+            )
             (root / "AGENTS.md").write_text(
                 "# Agents\n\nSee [Guide](docs/guide.md).\n\n```bash\necho ok\n```\n",
                 encoding="utf-8",
@@ -34,14 +40,17 @@ class AgentDocLintBehaviorTests(unittest.TestCase):
             self.assertEqual(code, 0)
             payload = json.loads(buf.getvalue())
             self.assertTrue(payload["ok"])
-            self.assertEqual(payload["files_checked"], 3)
+            self.assertEqual(payload["files_checked"], 4)
             self.assertEqual(payload["error_count"], 0)
+            self.assertEqual(payload["warning_count"], 0)
 
     def test_broken_inputs_fail_loudly_with_rule_ids(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "real.py").write_text("pass\n", encoding="utf-8")
             (root / "AGENTS.md").write_text(
-                "# Agents\n\nBroken [link](docs/missing.md).\n\n```python\nprint(1)\n",
+                "# Agents\n\nBroken [link](docs/missing.md) and missing `scripts/ghost.py`.\n\n```python\nprint(1)\n",
                 encoding="utf-8",
             )
             (root / "SKILL.md").write_text("# Missing Frontmatter\n", encoding="utf-8")
@@ -57,6 +66,44 @@ class AgentDocLintBehaviorTests(unittest.TestCase):
             self.assertIn("ADL002", rule_ids)
             self.assertIn("ADL003", rule_ids)
             self.assertIn("ADL005", rule_ids)
+            self.assertIn("ADL007", rule_ids)
+
+    def test_orphan_markdown_doc_emits_warning_without_breaking_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir()
+            (root / "docs" / "linked.md").write_text("# Linked\n", encoding="utf-8")
+            (root / "docs" / "orphan.md").write_text("# Orphan\n", encoding="utf-8")
+            (root / "README.md").write_text("# Root\n\nSee `docs/linked.md`.\n", encoding="utf-8")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["warning_count"], 1)
+            diag = payload["diagnostics"][0]
+            self.assertEqual(diag["rule_id"], "ADL006")
+            self.assertEqual(diag["path"], "docs/orphan.md")
+            self.assertEqual(diag["severity"], "warning")
+
+    def test_non_repo_example_paths_do_not_trigger_false_positive_adl007(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text(
+                "# Root\n\nExample path `nonexistent_dir/example.py` should not trigger ADL007.\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["error_count"], 0)
 
 
 if __name__ == "__main__":
