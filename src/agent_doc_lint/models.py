@@ -13,6 +13,13 @@ class Severity(str, Enum):
 
 
 @dataclass(frozen=True)
+class PathRef:
+    line: int
+    raw_target: str
+    kind: str  # "md_link" | "code_span"
+
+
+@dataclass(frozen=True)
 class Diagnostic:
     path: str
     line: int
@@ -31,6 +38,13 @@ class Diagnostic:
 
     def format_line(self) -> str:
         return f"{self.path}:{self.line} [{self.severity.value.upper()}] {self.rule_id}: {self.message}"
+
+
+@dataclass(frozen=True)
+class ParsedDoc:
+    rel_path: str
+    refs: tuple[PathRef, ...]
+    diagnostics: tuple[Diagnostic, ...]
 
 
 @dataclass(frozen=True)

@@ -9,9 +9,9 @@
 ## Scope and Boundaries
 
 - Keep runtime dependencies strictly to the Python 3.11+ standard library.
-- Enforce only deterministic structural facts as `ERROR` diagnostics (broken local links, unclosed code fences, invalid UTF-8/BOM, invalid `SKILL.md` frontmatter).
-- Do not add speculative semantic prose rules as hard CI failures.
-- Keep public data shapes immutable in `src/agent_doc_lint/models.py`.
+- Enforce only deterministic structural facts as `ERROR` diagnostics (broken local links, missing repo-local inline paths, unclosed code fences, invalid UTF-8/BOM, invalid `SKILL.md` frontmatter).
+- Emit repo graph orphan docs (`ADL006`) as `WARNING` diagnostics rather than hard CI failures.
+- Keep public data shapes immutable in `src/agent_doc_lint/models.py` and keep Markdown parsing single-pass via `ParsedDoc`.
 
 ## Verification Rules
 
