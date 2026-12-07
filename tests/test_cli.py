@@ -105,6 +105,59 @@ class AgentDocLintBehaviorTests(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             self.assertEqual(payload["error_count"], 0)
 
+    def test_markdown_link_inside_inline_code_span_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text(
+                "# Doc\n\nExample syntax: `[Guide](docs/missing.md)`.\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["error_count"], 0)
+
+    def test_crlf_skill_frontmatter_passes_cleanly(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "SKILL.md").write_bytes(
+                b"---\r\nname: win-skill\r\ndescription: Valid skill.\r\n---\r\n# Body\r\n"
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["error_count"], 0)
+
+    def test_nested_skill_directory_resolves_local_references_for_adl006_and_adl007(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "skills" / "pstack" / "references").mkdir(parents=True)
+            (root / "skills" / "pstack" / "references" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+            (root / "skills" / "pstack" / "SKILL.md").write_text(
+                "---\nname: pstack\ndescription: Nested skill.\n---\n# pstack\n\n"
+                "Read `references/guide.md` and `references/ghost.md`.\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+
+            self.assertEqual(code, 1)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["warning_count"], 0)
+            self.assertEqual(payload["error_count"], 1)
+            self.assertEqual(payload["diagnostics"][0]["rule_id"], "ADL007")
+            self.assertIn("references/ghost.md", payload["diagnostics"][0]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,7 +21,8 @@ _ENTRY_DOC_NAMES = {"README.md", "AGENTS.md", "CLAUDE.md", "SKILL.md"}
 
 def _check_skill_frontmatter(rel_path: str, text: str) -> list[Diagnostic]:
     diagnostics: list[Diagnostic] = []
-    if not text.startswith("---\n"):
+    normalized = text.replace("\r\n", "\n")
+    if not normalized.startswith("---\n"):
         diagnostics.append(
             Diagnostic(
                 path=rel_path,
@@ -33,7 +34,7 @@ def _check_skill_frontmatter(rel_path: str, text: str) -> list[Diagnostic]:
         )
         return diagnostics
 
-    end_idx = text.find("\n---\n", 4)
+    end_idx = normalized.find("\n---\n", 4)
     if end_idx == -1:
         diagnostics.append(
             Diagnostic(
@@ -46,7 +47,7 @@ def _check_skill_frontmatter(rel_path: str, text: str) -> list[Diagnostic]:
         )
         return diagnostics
 
-    fm = text[4:end_idx]
+    fm = normalized[4:end_idx]
     if not re.search(r"^name:\s*\S+", fm, re.MULTILINE):
         diagnostics.append(
             Diagnostic(
@@ -71,7 +72,12 @@ def _check_skill_frontmatter(rel_path: str, text: str) -> list[Diagnostic]:
 
 
 def _resolve_repo_path(
-    file_path: Path, root: Path, raw_target: str, *, prefer_root: bool = False
+    file_path: Path,
+    root: Path,
+    raw_target: str,
+    *,
+    prefer_root: bool = False,
+    allow_fallback: bool = False,
 ) -> tuple[Path | None, bool]:
     """Resolve a relative target and indicate whether it stays inside root."""
     clean = raw_target.split("#", 1)[0].split("?", 1)[0]
@@ -79,7 +85,14 @@ def _resolve_repo_path(
         return None, True
 
     root_resolved = root.resolve()
-    candidates = [root_resolved / clean, file_path.parent / clean] if prefer_root else [file_path.parent / clean]
+    if allow_fallback:
+        candidates = (
+            [root_resolved / clean, file_path.parent / clean]
+            if prefer_root
+            else [file_path.parent / clean, root_resolved / clean]
+        )
+    else:
+        candidates = [root_resolved / clean] if prefer_root else [file_path.parent / clean]
 
     for candidate in candidates:
         resolved = candidate.resolve()
@@ -135,6 +148,10 @@ def parse_markdown_file(file_path: Path, root: Path, *, repo_top_dirs: set[str] 
         if repo_top_dirs is not None
         else {p.name for p in root_resolved.iterdir() if p.is_dir() and p.name not in _SKIP_DIRS}
     )
+    local_dirs = {
+        p.name for p in file_path.parent.iterdir() if p.is_dir() and p.name not in _SKIP_DIRS
+    }
+    valid_prefixes = top_dirs | local_dirs
 
     fence_open: tuple[str, int, int] | None = None
     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -150,7 +167,9 @@ def parse_markdown_file(file_path: Path, root: Path, *, repo_top_dirs: set[str] 
         if fence_open is not None:
             continue
 
-        for target in _MD_LINK_RE.findall(line):
+        # Strip inline code spans before scanning Markdown links so literal syntax examples do not trigger ADL005.
+        line_without_code = _CODE_SPAN_RE.sub("", line)
+        for target in _MD_LINK_RE.findall(line_without_code):
             if target.startswith(_EXTERNAL_PREFIXES):
                 continue
             resolved, in_root = _resolve_repo_path(file_path, root_resolved, target, prefer_root=False)
@@ -188,9 +207,12 @@ def parse_markdown_file(file_path: Path, root: Path, *, repo_top_dirs: set[str] 
                 continue
             normalized = match.group(1)
             first_segment = normalized.split("/", 1)[0]
-            if first_segment not in top_dirs and not token.startswith("./"):
+            if first_segment not in valid_prefixes and not token.startswith("./"):
                 continue
-            resolved, in_root = _resolve_repo_path(file_path, root_resolved, normalized, prefer_root=True)
+            prefer_root = first_segment not in local_dirs and not token.startswith("./")
+            resolved, in_root = _resolve_repo_path(
+                file_path, root_resolved, normalized, prefer_root=prefer_root, allow_fallback=True
+            )
             if not in_root or resolved is None:
                 continue
             refs.append(PathRef(line=lineno, raw_target=normalized, kind="code_span"))
@@ -236,8 +258,10 @@ def _check_orphan_docs(root: Path, parsed_docs: tuple[ParsedDoc, ...]) -> list[D
     for doc in parsed_docs:
         src_path = root_resolved / doc.rel_path
         for ref in doc.refs:
-            prefer_root = ref.kind == "code_span"
-            resolved, in_root = _resolve_repo_path(src_path, root_resolved, ref.raw_target, prefer_root=prefer_root)
+            is_code = ref.kind == "code_span"
+            resolved, in_root = _resolve_repo_path(
+                src_path, root_resolved, ref.raw_target, prefer_root=False, allow_fallback=is_code
+            )
             if not in_root or resolved is None or not resolved.exists() or not resolved.is_file():
                 continue
             target_rel = resolved.relative_to(root_resolved).as_posix()
