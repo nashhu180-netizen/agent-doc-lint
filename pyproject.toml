@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-doc-lint"
+version = "0.1.0"
+description = "Deterministic static linter for AI agent instruction docs (AGENTS.md, SKILL.md, playbooks)."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+
+[project.scripts]
+agent-doc-lint = "agent_doc_lint.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

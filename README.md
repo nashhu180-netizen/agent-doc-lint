@@ -1,2 +1,31 @@
 # agent-doc-lint
-Deterministic static linter for AI agent instruction docs (AGENTS.md, SKILL.md, playbooks)
+
+Deterministic static linter for AI agent instruction documents (`AGENTS.md`, `SKILL.md`, and Markdown playbooks).
+
+## Design Boundary
+
+`agent-doc-lint` checks mechanical, verifiable facts rather than subjective prose quality:
+
+- `ADL001`: Valid UTF-8 without BOM
+- `ADL002`: Balanced fenced code blocks
+- `ADL003`: Required `SKILL.md` YAML frontmatter delimiters
+- `ADL004`: Required `name` and `description` fields in `SKILL.md` frontmatter
+- `ADL005`: Valid relative links that resolve inside the repository root
+
+## Quick Start
+
+Requires Python 3.11+ with zero third-party dependencies.
+
+```bash
+PYTHONPATH=src python3 -m agent_doc_lint.cli .
+PYTHONPATH=src python3 -m agent_doc_lint.cli . --json
+```
+
+## Verification
+
+```bash
+python3 scripts/validate_repo.py
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+See [AGENTS.md](AGENTS.md) for contributor invariants and [LICENSE](LICENSE) for MIT licensing.
