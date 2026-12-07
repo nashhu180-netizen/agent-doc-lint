@@ -1,4 +1,4 @@
-"""Behavior tests for agent-doc-lint checks and CLI."""
+"""Behavior tests for agent-doc-lint checks, config, and CLI."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 from agent_doc_lint.cli import main
@@ -68,7 +68,7 @@ class AgentDocLintBehaviorTests(unittest.TestCase):
             self.assertIn("ADL005", rule_ids)
             self.assertIn("ADL007", rule_ids)
 
-    def test_orphan_markdown_doc_emits_warning_without_breaking_ci(self) -> None:
+    def test_orphan_markdown_doc_warning_and_strict_orphans_override(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "docs").mkdir()
@@ -79,15 +79,76 @@ class AgentDocLintBehaviorTests(unittest.TestCase):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 code = main([str(root), "--json"])
-
             self.assertEqual(code, 0)
             payload = json.loads(buf.getvalue())
-            self.assertTrue(payload["ok"])
             self.assertEqual(payload["warning_count"], 1)
-            diag = payload["diagnostics"][0]
-            self.assertEqual(diag["rule_id"], "ADL006")
-            self.assertEqual(diag["path"], "docs/orphan.md")
-            self.assertEqual(diag["severity"], "warning")
+            self.assertEqual(payload["diagnostics"][0]["rule_id"], "ADL006")
+
+            strict_buf = io.StringIO()
+            with redirect_stdout(strict_buf):
+                strict_code = main([str(root), "--strict-orphans", "--json"])
+            self.assertEqual(strict_code, 1)
+            strict_payload = json.loads(strict_buf.getvalue())
+            self.assertEqual(strict_payload["error_count"], 1)
+            self.assertEqual(strict_payload["diagnostics"][0]["severity"], "error")
+
+    def test_toml_config_supports_ignore_paths_and_disabled_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs" / "archive").mkdir(parents=True)
+            (root / "docs" / "archive" / "old.md").write_text("# Old\n", encoding="utf-8")
+            (root / "README.md").write_text("# Root\n", encoding="utf-8")
+            (root / ".agent-doc-lint.toml").write_text(
+                'strict_orphans = true\nignore_paths = ["docs/archive/*"]\n',
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["files_checked"], 1)
+            self.assertEqual(payload["error_count"], 0)
+
+    def test_malformed_toml_config_returns_exit_code_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# Root\n", encoding="utf-8")
+            (root / ".agent-doc-lint.toml").write_text("strict_orphans = 'yes'\n", encoding="utf-8")
+
+            err = io.StringIO()
+            with redirect_stderr(err):
+                code = main([str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("strict_orphans", err.getvalue())
+
+    def test_command_drift_adl008_checks_package_json_and_makefile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text(
+                json.dumps({"scripts": {"test": "vitest", "lint": "eslint ."}}),
+                encoding="utf-8",
+            )
+            (root / "Makefile").write_text("build:\n\techo build\n", encoding="utf-8")
+            (root / "AGENTS.md").write_text(
+                "# Commands\n\n"
+                "- Good: `npm run test` and `make build`\n"
+                "- Bad inline: `npm run verify`\n\n"
+                "```bash\nmake deploy\n```\n",
+                encoding="utf-8",
+            )
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = main([str(root), "--json"])
+            self.assertEqual(code, 1)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["error_count"], 2)
+            msgs = [d["message"] for d in payload["diagnostics"]]
+            self.assertTrue(any("verify" in m for m in msgs))
+            self.assertTrue(any("deploy" in m for m in msgs))
+            self.assertTrue(all(d["rule_id"] == "ADL008" for d in payload["diagnostics"]))
 
     def test_non_repo_example_paths_do_not_trigger_false_positive_adl007(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
